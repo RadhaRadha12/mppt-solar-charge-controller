@@ -2,7 +2,7 @@
 
 **My role:** team lead and PCB designer (team project).
 
-A maximum power point tracking (MPPT) charge controller that gets more power from a solar panel into a battery. The hardware was designed in EasyEDA (Jan–Feb 2024), tested on a breadboard, and the control was simulated in MATLAB/Simulink.
+A maximum power point tracking (MPPT) charge controller that gets more power from a solar panel into a battery. The hardware was designed in EasyEDA (Jan–Feb 2024), and tested on a breadboard.
 
 ![MPPT schematic](https://image.easyeda.com/histories/d557c1ac9ca747cbb066525e18714a20.png)
 
@@ -66,3 +66,11 @@ The panel's power depends on its operating voltage. The controller keeps adjusti
 | `mppt-solar-charge-controller/media/` | Controller-board layouts, photo of the etched boards, breadboard test video |
 
 To open the schematic in [EasyEDA](https://easyeda.com/editor): **File → Open → EasyEDA…** and choose `mppt-solar-charge-controller/hardware/MPPT_schematic_easyeda.json`.
+
+## Simulation (added December 2026)
+
+A MATLAB simulation of the controller was added later, in December 2026, and is not part of the original project files: PV panel model, synchronous buck converter and a Perturb & Observe MPPT loop. In the test it tracked **97.7 %** of the available power, against 79 % with the panel wired straight to the battery.
+
+![MPPT simulation](simulation/results/mppt_time_response.png)
+
+Details, results and how to run it: [`simulation/`](simulation/README.md)

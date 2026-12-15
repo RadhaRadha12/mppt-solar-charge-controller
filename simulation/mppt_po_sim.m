@@ -1,0 +1,166 @@
+%% MPPT solar charge controller: averaged-model simulation (added Dec 2026)
+% -------------------------------------------------------------------------
+% Simulation written in December 2026 as a follow-up to the hardware
+% project. It is NOT part of the original college project files.
+%
+% System:  PV panel  ->  synchronous buck converter  ->  12 V battery
+% Control: Perturb & Observe (P&O) MPPT on the buck duty cycle,
+%          as it would run on the Arduino Nano.
+%
+% The buck stage uses the values from the EasyEDA schematic where known
+% (33 uH inductor, IRFZ44Z MOSFETs). Panel, capacitor and battery values
+% are typical assumptions for a 50 W / 12 V system; change them below.
+%
+% Run:  mppt_po_sim      (plots are also saved to ./results)
+% -------------------------------------------------------------------------
+if ~exist('SHOW_FIGS', 'var'), SHOW_FIGS = true; end
+clearvars -except SHOW_FIGS
+here   = fileparts(mfilename('fullpath'));
+outDir = fullfile(here, 'results');
+if ~exist(outDir, 'dir'), mkdir(outDir); end
+
+%% 1. PV panel: single-diode model, 36 cells (typical 50 W panel)
+pv.Ns   = 36;          % cells in series
+pv.Isc  = 3.10;        % short-circuit current at STC [A]
+pv.Voc  = 21.6;        % open-circuit voltage at STC [V]
+pv.n    = 1.30;        % diode ideality factor
+pv.Rs   = 0.25;        % series resistance [ohm]
+pv.Rsh  = 250;         % shunt resistance [ohm]
+pv.Vt   = 1.380649e-23 * 298.15 / 1.602176634e-19;   % thermal voltage at 25 C
+pv.a    = pv.n * pv.Ns * pv.Vt;
+pv.I0   = pv.Isc / (exp(pv.Voc / pv.a) - 1);          % saturation current
+
+%% 2. Synchronous buck converter + battery
+cv.L    = 33e-6;       % inductor from schematic [H]
+cv.RL   = 0.040;       % inductor DCR [ohm] (assumed)
+cv.Rds  = 0.0139;      % IRFZ44Z on-resistance [ohm]
+cv.Cin  = 470e-6;      % PV-side capacitor [F] (assumed)
+bat.E   = 12.6;        % battery open-circuit voltage [V]
+bat.R   = 0.050;       % battery internal resistance [ohm]
+
+%% 3. P&O controller (runs every Tmppt, like a loop on the Arduino)
+Tmppt   = 10e-3;       % MPPT update period [s]
+dD      = 0.005;       % duty-cycle step
+D       = 0.62;        % starting duty cycle
+Dmin    = 0.10;  Dmax = 0.95;
+
+%% 4. Irradiance profile (W/m^2): steps and a cloud ramp
+Tend = 3.0;  dt = 2e-6;
+G_of_t = @(t) 1000*(t < 1.0) + 600*(t >= 1.0 & t < 1.8) + ...
+              (600 + 300*(t - 1.8)/0.6).*(t >= 1.8 & t < 2.4) + 900*(t >= 2.4);
+
+%% 5. Time-stepping (averaged model, semi-implicit Euler)
+N    = round(Tend/dt);
+nLog = 200;                                   % log every 200 steps (0.4 ms)
+nL   = floor(N/nLog);
+log_t = zeros(nL,1); log_v = log_t; log_i = log_t; log_iL = log_t;
+log_D = log_t; log_G = log_t; log_P = log_t;
+
+vpv = pv.Voc;  iL = 0;  ipv = 0;          % input capacitor pre-charged to Voc
+sumP = 0; sumV = 0; cnt = 0; Pprev = 0; Vprev = 0;
+stepsPerMppt = round(Tmppt/dt);
+k_log = 0;
+for k = 1:N
+    t   = k*dt;
+    G   = G_of_t(t);
+    ipv = pv_current(vpv, G, pv, ipv);
+    % inductor current (battery side), then PV capacitor voltage
+    diL = (D*vpv - bat.E - iL*(cv.RL + cv.Rds + bat.R)) / cv.L;
+    iL  = iL + dt*diL;
+    dv  = (ipv - D*iL) / cv.Cin;
+    vpv = max(vpv + dt*dv, 0);
+
+    sumP = sumP + vpv*ipv;  sumV = sumV + vpv;  cnt = cnt + 1;
+    if mod(k, stepsPerMppt) == 0            % ---- P&O step ----
+        P = sumP/cnt;  V = sumV/cnt;
+        if (P - Pprev) * (V - Vprev) > 0    % power rose while V rose
+            D = D - dD;                      % -> raise V (lower D)
+        else
+            D = D + dD;                      % -> lower V (raise D)
+        end
+        D = min(max(D, Dmin), Dmax);
+        Pprev = P; Vprev = V; sumP = 0; sumV = 0; cnt = 0;
+    end
+    if mod(k, nLog) == 0
+        k_log = k_log + 1;
+        log_t(k_log) = t;  log_v(k_log) = vpv;  log_i(k_log) = ipv;
+        log_iL(k_log) = iL; log_D(k_log) = D;   log_G(k_log) = G;
+        log_P(k_log) = vpv*ipv;
+    end
+end
+
+%% 6. Reference: true maximum power and a "no MPPT" direct connection
+Gu   = unique(round(log_G));
+Pmp_tab = zeros(size(Gu));  Vmp_tab = Pmp_tab;
+for j = 1:numel(Gu)
+    [Pmp_tab(j), Vmp_tab(j)] = find_mpp(Gu(j), pv);
+end
+Pmp = interp1(Gu, Pmp_tab, log_G);
+Vdirect = bat.E + 0.2;                      % panel clamped near battery voltage
+Pdirect = arrayfun(@(g) Vdirect*pv_current(Vdirect, g, pv, 0), log_G);
+
+settle = log_t > 0.15;                      % ignore start-up
+eta_track = trapz(log_t(settle), log_P(settle)) / trapz(log_t(settle), Pmp(settle));
+eta_dir   = trapz(log_t(settle), Pdirect(settle)) / trapz(log_t(settle), Pmp(settle));
+fprintf('\n--- MPPT simulation results ---\n');
+fprintf('MPP at 1000 W/m^2      : %.1f W at %.2f V\n', Pmp_tab(end), Vmp_tab(end));
+fprintf('P&O tracking efficiency: %.1f %%\n', 100*eta_track);
+fprintf('Direct battery connect : %.1f %% of available power\n', 100*eta_dir);
+
+%% 7. Plots
+vis = 'on'; if ~SHOW_FIGS, vis = 'off'; end
+f1 = figure('Color','w','Visible',vis,'Position',[100 100 900 700]);
+set_light(f1);
+tiledlayout(f1, 4, 1, 'TileSpacing','compact');
+nexttile; plot(log_t, log_G, 'LineWidth', 1.4); ylabel('G (W/m^2)'); grid on;
+title('MPPT with Perturb & Observe: PV -> synchronous buck -> 12 V battery');
+nexttile; plot(log_t, Pmp, 'k--', log_t, log_P, 'b', log_t, Pdirect, 'r:', 'LineWidth', 1.2);
+ylabel('PV power (W)'); legend('Available (MPP)', 'P&O MPPT', 'No MPPT (direct)', 'Location','southwest'); grid on;
+nexttile; plot(log_t, log_v, 'LineWidth', 1.2); ylabel('V_{PV} (V)'); grid on;
+nexttile; yyaxis left;  plot(log_t, log_D, 'LineWidth', 1.2); ylabel('Duty D');
+          yyaxis right; plot(log_t, log_iL, 'LineWidth', 1.0); ylabel('I_{bat} (A)'); ylim([0 6]);
+xlabel('Time (s)'); grid on;
+exportgraphics(f1, fullfile(outDir, 'mppt_time_response.png'), 'Resolution', 150);
+
+f2 = figure('Color','w','Visible',vis,'Position',[150 150 800 450]); set_light(f2); hold on;
+cols = containers.Map([600 900 1000], {[0.85 0.33 0.10], [0.93 0.69 0.13], [0 0.45 0.74]});
+for j = 1:numel(Gu)
+    if ~ismember(Gu(j), [600 900 1000]), continue; end
+    Vs = linspace(0, pv.Voc + 0.5, 300);
+    Ps = Vs .* arrayfun(@(v) pv_current(v, Gu(j), pv, 0), Vs);
+    plot(Vs, Ps, 'Color', cols(Gu(j)), 'LineWidth', 1.3, 'DisplayName', sprintf('%d W/m^2', Gu(j)));
+    plot(Vmp_tab(j), Pmp_tab(j), 'o', 'Color', cols(Gu(j)), 'MarkerFaceColor', cols(Gu(j)), 'HandleVisibility','off');
+end
+plot(log_v(settle), log_P(settle), '.', 'Color', [0.3 0.3 0.3], 'MarkerSize', 3, 'DisplayName', 'Operating points');
+xline(Vdirect, 'r:', 'Battery voltage', 'HandleVisibility','off');
+xlabel('Panel voltage (V)'); ylabel('Panel power (W)'); ylim([0 inf]); grid on;
+legend('Location','northwest'); title('P-V curves and where the controller operated');
+text(7.6, 36, {'P&O drifts the wrong way', 'while irradiance ramps up'}, 'FontSize', 8);
+exportgraphics(f2, fullfile(outDir, 'mppt_pv_curves.png'), 'Resolution', 150);
+
+%% ---------------------------------------------------------------------
+function I = pv_current(V, G, pv, Iguess)
+% Single-diode PV model solved with a few Newton steps.
+    Iph = pv.Isc * G/1000;
+    I = Iguess;
+    for it = 1:6
+        e  = exp((V + I*pv.Rs)/pv.a);
+        f  = Iph - pv.I0*(e - 1) - (V + I*pv.Rs)/pv.Rsh - I;
+        df = -pv.I0*e*pv.Rs/pv.a - pv.Rs/pv.Rsh - 1;
+        I  = I - f/df;
+    end
+    I = max(I, 0);
+end
+
+function [Pmax, Vmp] = find_mpp(G, pv)
+    Vs = linspace(0, pv.Voc + 0.5, 4000);
+    Ps = Vs .* arrayfun(@(v) pv_current(v, G, pv, 0), Vs);
+    [Pmax, k] = max(Ps);  Vmp = Vs(k);
+end
+
+function set_light(f)
+% Force a light figure theme (MATLAB R2025a+ may default to dark mode).
+    if exist('theme', 'file') == 2 || exist('theme', 'builtin') == 5
+        try, theme(f, 'light'); catch, end
+    end
+end
