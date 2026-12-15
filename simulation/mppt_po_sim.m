@@ -3,7 +3,8 @@
 % Simulation written in December 2026 as a follow-up to the hardware
 % project. It is NOT part of the original college project files.
 %
-% System:  PV panel  ->  synchronous buck converter  ->  12 V battery
+% System:  PV panel -> C1 -> Q1 (reverse blocking) -> Q2/Q3 synchronous buck
+%          -> L1 -> C2 -> D4 Schottky -> 12 V battery   (as in the schematic)
 % Control: Perturb & Observe (P&O) MPPT on the buck duty cycle,
 %          as it would run on the Arduino Nano.
 %
@@ -36,7 +37,10 @@ pv.I0   = pv.Isc / (exp(pv.Voc / pv.a) - 1);          % saturation current
 cv.L    = 33e-6;       % L1 from schematic [H]
 cv.Lmax = 5.0;         % L1 current rating from schematic [A]
 cv.RL   = 0.040;       % inductor DCR [ohm] (assumed)
-cv.Rds  = 0.0139;      % Q1-Q4 IRFZ44Z on-resistance (datasheet max) [ohm]
+cv.Rds  = 0.0139;      % Q2/Q3 IRFZ44Z on-resistance (datasheet max) [ohm]
+cv.Rq1  = 0.0139;      % Q1 IRFZ44Z reverse-blocking MOSFET in series with the panel [ohm]
+cv.Co   = 220e-6;      % C2 output capacitor from schematic [F]
+d4.Vf0  = 0.35;  d4.Rd = 0.04;   % D4 SB540 Schottky: Vf = Vf0 + Rd*I (~0.5 V at 4 A)
 cv.Cin  = 100e-6;      % C1 from schematic, panel side [F]
 cv.fs   = 31.25e3;     % PWM frequency [Hz] (Arduino Timer1, 16 MHz / 512; assumed)
 bat.E   = 12.6;        % battery open-circuit voltage [V]
@@ -69,7 +73,7 @@ nL   = floor(N/nLog);
 log_t = zeros(nL,1); log_v = log_t; log_i = log_t; log_iL = log_t;
 log_D = log_t; log_G = log_t; log_P = log_t; log_Po = log_t;
 
-vpv = pv.Voc;  iL = 0;  ipv = 0;          % input capacitor pre-charged to Voc
+vpv = pv.Voc;  iL = 0;  ipv = 0;  vo = bat.E;   % C1 pre-charged to Voc, C2 at battery voltage
 sumP = 0; sumV = 0; sumI = 0; cnt = 0; Pprev = 0; Vprev = 0;
 stepsPerMppt = round(Tmppt/dt);
 k_log = 0;
@@ -78,8 +82,10 @@ for k = 1:N
     G   = G_of_t(t);
     ipv = pv_current(vpv, G, pv, ipv);
     % inductor current (battery side), then PV capacitor voltage
-    diL = (D*vpv - bat.E - iL*(cv.RL + cv.Rds + bat.R)) / cv.L;
+    ibat = max(0, (vo - bat.E - d4.Vf0)/(d4.Rd + bat.R));    % D4 conducts forward only
+    diL = (D*(vpv - cv.Rq1*ipv) - vo - iL*(cv.RL + cv.Rds)) / cv.L;
     iL  = iL + dt*diL;
+    vo  = vo + dt*(iL - ibat)/cv.Co;
     dv  = (ipv - D*iL) / cv.Cin;
     vpv = max(vpv + dt*dv, 0);
 
@@ -106,7 +112,7 @@ for k = 1:N
         log_t(k_log) = t;  log_v(k_log) = vpv;  log_i(k_log) = ipv;
         log_iL(k_log) = iL; log_D(k_log) = D;   log_G(k_log) = G;
         log_P(k_log) = vpv*ipv;
-        log_Po(k_log) = iL*(bat.E + iL*bat.R);   % power into the battery terminals
+        log_Po(k_log) = ibat*(bat.E + ibat*bat.R);   % power into the battery
     end
 end
 
@@ -128,14 +134,15 @@ fprintf('MPP at 1000 W/m^2      : %.1f W at %.2f V\n', Pmp_tab(end), Vmp_tab(end
 fprintf('P&O tracking efficiency: %.1f %%\n', 100*eta_track);
 fprintf('Direct battery connect : %.1f %% of available power\n', 100*eta_dir);
 eta_conv = trapz(log_t(settle), log_Po(settle)) / trapz(log_t(settle), log_P(settle));
-fprintf('Converter efficiency   : %.1f %% (conduction losses only; switching losses not modelled)\n', 100*eta_conv);
+fprintf('Power stage efficiency : %.1f %% (Q1, Q2/Q3, L1 and D4 conduction losses; switching losses not modelled)\n', 100*eta_conv);
 % Sanity check of the averaged model: inductor ripple at the operating point
 Dop = mean(log_D(log_t > 0.5 & log_t < 1));  Vop = mean(log_v(log_t > 0.5 & log_t < 1));
-dI  = (Vop - bat.E) * Dop / (cv.L * cv.fs);
+Vout = bat.E + 0.5 + 0.05*4;                 % approx. C2 voltage at full sun (battery + D4 drop)
+dI  = (Vop - Vout) * Dop / (cv.L * cv.fs);
 Iavg = mean(log_iL(log_t > 0.5 & log_t < 1));
 fprintf('Inductor ripple at MPP: %.1f A peak-to-peak at %.2f kHz (avg current %.1f A)\n', dI, cv.fs/1e3, Iavg);
 fprintf('Inductor peak current : %.1f A vs L1 rating %.1f A\n', Iavg + dI/2, cv.Lmax);
-Lneed = (Vop - bat.E)*Dop/(0.3*Iavg*cv.fs);
+Lneed = (Vop - Vout)*Dop/(0.3*Iavg*cv.fs);
 fprintf('L for 30%% ripple      : %.0f uH at %.2f kHz, %.0f uH at 62.5 kHz\n', 1e6*Lneed, cv.fs/1e3, 1e6*Lneed*cv.fs/62.5e3);
 fprintf('Current resolution    : %.0f mA per ADC count (ACS712-05B on 10-bit ADC)\n', 1e3*meas.adcLSB/meas.acsSens);
 
@@ -150,7 +157,7 @@ nexttile; plot(log_t, Pmp, 'k--', log_t, log_P, 'b', log_t, Pdirect, 'r:', 'Line
 ylabel('PV power (W)'); legend('Available (MPP)', 'P&O MPPT', 'No MPPT (direct)', 'Location','southwest'); grid on;
 nexttile; plot(log_t, log_v, 'LineWidth', 1.2); ylabel('V_{PV} (V)'); grid on;
 nexttile; yyaxis left;  plot(log_t, log_D, 'LineWidth', 1.2); ylabel('Duty D');
-          yyaxis right; plot(log_t, log_iL, 'LineWidth', 1.0); ylabel('I_{bat} (A)'); ylim([0 6]);
+          yyaxis right; plot(log_t, log_iL, 'LineWidth', 1.0); ylabel('i_{L1} (A)'); ylim([0 6]);
 xlabel('Time (s)'); grid on;
 exportgraphics(f1, fullfile(outDir, 'mppt_time_response.png'), 'Resolution', 150);
 
