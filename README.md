@@ -69,7 +69,7 @@ To open the schematic in [EasyEDA](https://easyeda.com/editor): **File → Open 
 
 ## Simulation (added December 2026)
 
-A Simulink model and a MATLAB script of the controller were added later, in December 2026, and are not part of the original project files. They follow the schematic's power path (panel, C1, Q1, Q2/Q3 synchronous buck, L1, C2, D4, battery) with its real part values, plus the Nano's P&O MPPT loop. In the test it tracked **99.4 %** of the available power using the Nano's real sensor readings, against 79 % with the panel wired straight to the battery, and delivered 95 % of the panel power to the battery. It also flagged design issues: at full sun the 33 µH L1 peaks at about 5.2 A, above its 5 A rating (about 100 µH is suggested), and D4's 0.5 V drop is the largest loss.
+A Simulink model and a MATLAB script of the controller were added later, in December 2026, and are not part of the original project files. They follow the schematic's power path (panel, C1, Q1, Q2/Q3 synchronous buck, L1, C2, D4, battery) with its real part values, plus the Nano's P&O MPPT loop. In the test it tracked **99.4 %** of the available power using the Nano's real sensor readings, against 79 % with the panel wired straight to the battery, and delivered about 94.5 % of the panel power to the battery (including switching and dead-time losses). It also flagged design issues: at full sun the 33 µH L1 peaks at about 5.3 A, above its 5 A rating (about 100 µH is suggested), and D4's 0.5 V drop is the largest loss.
 
 ![MPPT Simulink model](simulation/simulink/results/mppt_simulink_model.png)
 

@@ -43,6 +43,9 @@ cv.Co   = 220e-6;      % C2 output capacitor from schematic [F]
 d4.Vf0  = 0.35;  d4.Rd = 0.04;   % D4 SB540 Schottky: Vf = Vf0 + Rd*I (~0.5 V at 4 A)
 cv.Cin  = 100e-6;      % C1 from schematic, panel side [F]
 cv.fs   = 31.25e3;     % PWM frequency [Hz] (Arduino Timer1, 16 MHz / 512; assumed)
+cv.tsw  = 200e-9;      % Q2/Q3 switching transition time, turn-on + turn-off (estimated: IR2104 gate drive, no gate resistor value on the schematic)
+cv.td   = 520e-9;      % U2 IR2104 internal dead time (datasheet typ.)
+cv.Vsd  = 0.9;         % Q3 body-diode drop during dead time (typ.; IRFZ44Z datasheet max 1.3 V)
 bat.E   = 12.6;        % battery open-circuit voltage [V]
 bat.R   = 0.050;       % battery internal resistance [ohm]
 
@@ -83,7 +86,8 @@ for k = 1:N
     ipv = pv_current(vpv, G, pv, ipv);
     % inductor current (battery side), then PV capacitor voltage
     ibat = max(0, (vo - bat.E - d4.Vf0)/(d4.Rd + bat.R));    % D4 conducts forward only
-    diL = (D*(vpv - cv.Rq1*ipv) - vo - iL*(cv.RL + cv.Rds)) / cv.L;
+    Vsw = (iL > 0) * (0.5*vpv*cv.tsw*cv.fs + 2*cv.td*cv.fs*cv.Vsd);   % switching + dead-time losses as an average voltage drop
+    diL = (D*(vpv - cv.Rq1*ipv) - vo - iL*(cv.RL + cv.Rds) - Vsw) / cv.L;
     iL  = iL + dt*diL;
     vo  = vo + dt*(iL - ibat)/cv.Co;
     dv  = (ipv - D*iL) / cv.Cin;
@@ -134,7 +138,7 @@ fprintf('MPP at 1000 W/m^2      : %.1f W at %.2f V\n', Pmp_tab(end), Vmp_tab(end
 fprintf('P&O tracking efficiency: %.1f %%\n', 100*eta_track);
 fprintf('Direct battery connect : %.1f %% of available power\n', 100*eta_dir);
 eta_conv = trapz(log_t(settle), log_Po(settle)) / trapz(log_t(settle), log_P(settle));
-fprintf('Power stage efficiency : %.1f %% (Q1, Q2/Q3, L1 and D4 conduction losses; switching losses not modelled)\n', 100*eta_conv);
+fprintf('Power stage efficiency : %.1f %% (Q1, Q2/Q3, L1, D4 conduction + Q2/Q3 switching and dead-time losses)\n', 100*eta_conv);
 % Sanity check of the averaged model: inductor ripple at the operating point
 Dop = mean(log_D(log_t > 0.5 & log_t < 1));  Vop = mean(log_v(log_t > 0.5 & log_t < 1));
 Vout = bat.E + 0.5 + 0.05*4;                 % approx. C2 voltage at full sun (battery + D4 drop)

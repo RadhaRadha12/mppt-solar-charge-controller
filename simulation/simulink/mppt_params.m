@@ -18,6 +18,9 @@ cv.Lmax = 5.0;
 cv.RL   = 0.040;     % L1 winding resistance (assumed)
 cv.Co   = 220e-6;    % C2  220 uF output capacitor
 cv.fs   = 31.25e3;   % PWM on D9 / Timer1 (assumed)
+cv.tsw  = 200e-9;      % Q2/Q3 switching transition time, turn-on + turn-off (estimated: IR2104 gate drive, no gate resistor value on the schematic)
+cv.td   = 520e-9;      % U2 IR2104 internal dead time (datasheet typ.)
+cv.Vsd  = 0.9;         % Q3 body-diode drop during dead time (typ.; IRFZ44Z datasheet max 1.3 V)
 d4.Vf0  = 0.35;      % D4  SB540 Schottky: Vf = Vf0 + Rd*I  (~0.5 V at 4 A)
 d4.Rd   = 0.04;
 bat.E   = 12.6;  bat.R = 0.050;   % 12 V battery (assumed)
