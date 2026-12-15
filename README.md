@@ -33,15 +33,15 @@ Two-layer board that carries the Arduino Nano.
 
 | | |
 |---|---|
-| ![Controller board layout 1](media/pcb-controller-board-1.png) | ![Controller board layout 2](media/pcb-controller-board-2.png) |
+| ![Controller board layout 1](mppt-solar-charge-controller/media/pcb-controller-board-1.png) | ![Controller board layout 2](mppt-solar-charge-controller/media/pcb-controller-board-2.png) |
 
 ## Build
 
 Boards etched in copper by hand (Feb 2024):
 
-![Etched PCBs](media/etched-pcbs-photo.jpg)
+![Etched PCBs](mppt-solar-charge-controller/media/etched-pcbs-photo.jpg)
 
-Breadboard prototype under test (60 s video): [media/mppt-breadboard-prototype.mp4](media/mppt-breadboard-prototype.mp4)
+Breadboard prototype under test (60 s video): [watch the video](mppt-solar-charge-controller/media/mppt-breadboard-prototype.mp4)
 
 ## Hardware
 
@@ -62,7 +62,7 @@ The panel's power depends on its operating voltage. The controller keeps adjusti
 
 | Path | What it is |
 |---|---|
-| `hardware/MPPT_schematic_easyeda.json` | Full schematic, EasyEDA source |
-| `media/` | Controller-board layouts, photo of the etched boards, breadboard test video |
+| `mppt-solar-charge-controller/hardware/MPPT_schematic_easyeda.json` | Full schematic, EasyEDA source |
+| `mppt-solar-charge-controller/media/` | Controller-board layouts, photo of the etched boards, breadboard test video |
 
-To open the schematic in [EasyEDA](https://easyeda.com/editor): **File → Open → EasyEDA…** and choose `hardware/MPPT_schematic_easyeda.json`.
+To open the schematic in [EasyEDA](https://easyeda.com/editor): **File → Open → EasyEDA…** and choose `mppt-solar-charge-controller/hardware/MPPT_schematic_easyeda.json`.
