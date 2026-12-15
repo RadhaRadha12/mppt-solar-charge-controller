@@ -7,14 +7,16 @@
 % Control: Perturb & Observe (P&O) MPPT on the buck duty cycle,
 %          as it would run on the Arduino Nano.
 %
-% The buck stage uses the values from the EasyEDA schematic where known
-% (33 uH inductor, IRFZ44Z MOSFETs). Panel, capacitor and battery values
-% are typical assumptions for a 50 W / 12 V system; change them below.
+% Values from the EasyEDA schematic: L1 = 33 uH / 5 A, C1 = 100 uF / 50 V
+% (taken as the panel-side capacitor), Q1-Q4 = IRFZ44Z, P1 = ACS712 current
+% sensor, R2/R1 = 100k/20k voltage divider into the Nano's 10-bit ADC.
+% Panel, battery and PWM frequency are typical assumptions for a 50 W /
+% 12 V system. See README.md for the full part-to-parameter table.
 %
 % Run:  mppt_po_sim      (plots are also saved to ./results)
 % -------------------------------------------------------------------------
 if ~exist('SHOW_FIGS', 'var'), SHOW_FIGS = true; end
-clearvars -except SHOW_FIGS
+clearvars -except SHOW_FIGS IDEAL_MEAS
 here   = fileparts(mfilename('fullpath'));
 outDir = fullfile(here, 'results');
 if ~exist(outDir, 'dir'), mkdir(outDir); end
@@ -31,13 +33,23 @@ pv.a    = pv.n * pv.Ns * pv.Vt;
 pv.I0   = pv.Isc / (exp(pv.Voc / pv.a) - 1);          % saturation current
 
 %% 2. Synchronous buck converter + battery
-cv.L    = 33e-6;       % inductor from schematic [H]
+cv.L    = 33e-6;       % L1 from schematic [H]
+cv.Lmax = 5.0;         % L1 current rating from schematic [A]
 cv.RL   = 0.040;       % inductor DCR [ohm] (assumed)
-cv.Rds  = 0.0139;      % IRFZ44Z on-resistance [ohm]
-cv.Cin  = 470e-6;      % PV-side capacitor [F] (assumed)
+cv.Rds  = 0.0139;      % Q1-Q4 IRFZ44Z on-resistance (datasheet max) [ohm]
+cv.Cin  = 100e-6;      % C1 from schematic, panel side [F]
 cv.fs   = 31.25e3;     % PWM frequency [Hz] (Arduino Timer1, 16 MHz / 512; assumed)
 bat.E   = 12.6;        % battery open-circuit voltage [V]
 bat.R   = 0.050;       % battery internal resistance [ohm]
+
+%% 2b. Measurement chain on the Arduino Nano (from the schematic parts)
+meas.on      = ~(exist('IDEAL_MEAS', 'var') && IDEAL_MEAS);   % IDEAL_MEAS = true -> perfect sensors
+meas.Vdiv    = (100e3 + 20e3)/20e3;% R2/R1 divider: 6x -> 30 V full scale
+meas.adcLSB  = 5/1023;             % 10-bit ADC, 5 V reference [V]
+meas.acsSens = 0.185;              % ACS712-05B sensitivity [V/A]
+meas.acsNoise= 0.004;              % ACS712 output noise, 1 sigma [V] (~21 mV p-p)
+meas.nAvg    = 16;                 % readings averaged per MPPT step
+rng(5);
 
 %% 3. P&O controller (runs every Tmppt, like a loop on the Arduino)
 Tmppt   = 10e-3;       % MPPT update period [s]
@@ -58,7 +70,7 @@ log_t = zeros(nL,1); log_v = log_t; log_i = log_t; log_iL = log_t;
 log_D = log_t; log_G = log_t; log_P = log_t; log_Po = log_t;
 
 vpv = pv.Voc;  iL = 0;  ipv = 0;          % input capacitor pre-charged to Voc
-sumP = 0; sumV = 0; cnt = 0; Pprev = 0; Vprev = 0;
+sumP = 0; sumV = 0; sumI = 0; cnt = 0; Pprev = 0; Vprev = 0;
 stepsPerMppt = round(Tmppt/dt);
 k_log = 0;
 for k = 1:N
@@ -71,16 +83,23 @@ for k = 1:N
     dv  = (ipv - D*iL) / cv.Cin;
     vpv = max(vpv + dt*dv, 0);
 
-    sumP = sumP + vpv*ipv;  sumV = sumV + vpv;  cnt = cnt + 1;
+    sumP = sumP + vpv*ipv;  sumV = sumV + vpv;  sumI = sumI + ipv;  cnt = cnt + 1;
     if mod(k, stepsPerMppt) == 0            % ---- P&O step ----
-        P = sumP/cnt;  V = sumV/cnt;
+        V = sumV/cnt;  I = sumI/cnt;
+        if meas.on                          % what the Nano actually reads
+            Vadc = round((V/meas.Vdiv + 0.002*randn(meas.nAvg,1))/meas.adcLSB);
+            Iadc = round((2.5 + meas.acsSens*I + meas.acsNoise*randn(meas.nAvg,1))/meas.adcLSB);
+            V = mean(Vadc)*meas.adcLSB*meas.Vdiv;
+            I = (mean(Iadc)*meas.adcLSB - 2.5)/meas.acsSens;
+        end
+        P = V*I;
         if (P - Pprev) * (V - Vprev) > 0    % power rose while V rose
             D = D - dD;                      % -> raise V (lower D)
         else
             D = D + dD;                      % -> lower V (raise D)
         end
         D = min(max(D, Dmin), Dmax);
-        Pprev = P; Vprev = V; sumP = 0; sumV = 0; cnt = 0;
+        Pprev = P; Vprev = V; sumP = 0; sumV = 0; sumI = 0; cnt = 0;
     end
     if mod(k, nLog) == 0
         k_log = k_log + 1;
@@ -113,7 +132,12 @@ fprintf('Converter efficiency   : %.1f %% (conduction losses only; switching los
 % Sanity check of the averaged model: inductor ripple at the operating point
 Dop = mean(log_D(log_t > 0.5 & log_t < 1));  Vop = mean(log_v(log_t > 0.5 & log_t < 1));
 dI  = (Vop - bat.E) * Dop / (cv.L * cv.fs);
-fprintf('Inductor ripple at MPP: %.1f A peak-to-peak at %.2f kHz (avg current %.1f A)\n', dI, cv.fs/1e3, mean(log_iL(log_t > 0.5 & log_t < 1)));
+Iavg = mean(log_iL(log_t > 0.5 & log_t < 1));
+fprintf('Inductor ripple at MPP: %.1f A peak-to-peak at %.2f kHz (avg current %.1f A)\n', dI, cv.fs/1e3, Iavg);
+fprintf('Inductor peak current : %.1f A vs L1 rating %.1f A\n', Iavg + dI/2, cv.Lmax);
+Lneed = (Vop - bat.E)*Dop/(0.3*Iavg*cv.fs);
+fprintf('L for 30%% ripple      : %.0f uH at %.2f kHz, %.0f uH at 62.5 kHz\n', 1e6*Lneed, cv.fs/1e3, 1e6*Lneed*cv.fs/62.5e3);
+fprintf('Current resolution    : %.0f mA per ADC count (ACS712-05B on 10-bit ADC)\n', 1e3*meas.adcLSB/meas.acsSens);
 
 %% 7. Plots
 vis = 'on'; if ~SHOW_FIGS, vis = 'off'; end

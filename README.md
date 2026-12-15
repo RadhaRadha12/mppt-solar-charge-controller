@@ -69,7 +69,7 @@ To open the schematic in [EasyEDA](https://easyeda.com/editor): **File → Open 
 
 ## Simulation (added December 2026)
 
-A MATLAB simulation of the controller was added later, in December 2026, and is not part of the original project files: PV panel model, synchronous buck converter and a Perturb & Observe MPPT loop. In the test it tracked **97.7 %** of the available power, against 79 % with the panel wired straight to the battery.
+A MATLAB simulation of the controller was added later, in December 2026, and is not part of the original project files: PV panel model, synchronous buck converter and a Perturb & Observe MPPT loop. It uses the schematic's real part values (L1, C1, IRFZ44Z, ACS712, divider). In the test it tracked **99.6 %** of the available power using the Nano's real sensor readings, against 79 % with the panel wired straight to the battery. It also flagged a design issue: at full sun the 33 µH L1 peaks at about 5.6 A, above its 5 A rating, so about 100 µH is suggested.
 
 ![MPPT simulation](simulation/results/mppt_time_response.png)
 
