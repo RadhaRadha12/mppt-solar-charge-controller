@@ -41,7 +41,7 @@ Boards etched in copper by hand (Feb 2024):
 
 ![Etched PCBs](mppt-solar-charge-controller/media/etched-pcbs-photo.jpg)
 
-Breadboard prototype under test (60 s video): [watch the video](mppt-solar-charge-controller/media/mppt-breadboard-prototype.mp4)
+Breadboard prototype under test (60 s video): **[▶ watch on Google Drive](https://drive.google.com/file/d/172WLj6KVy9Daa-QtPjgauscijLOeWOFB/view)** (a copy is also in `mppt-solar-charge-controller/media/`)
 
 ## Hardware
 
