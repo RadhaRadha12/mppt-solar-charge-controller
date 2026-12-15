@@ -35,6 +35,7 @@ cv.L    = 33e-6;       % inductor from schematic [H]
 cv.RL   = 0.040;       % inductor DCR [ohm] (assumed)
 cv.Rds  = 0.0139;      % IRFZ44Z on-resistance [ohm]
 cv.Cin  = 470e-6;      % PV-side capacitor [F] (assumed)
+cv.fs   = 31.25e3;     % PWM frequency [Hz] (Arduino Timer1, 16 MHz / 512; assumed)
 bat.E   = 12.6;        % battery open-circuit voltage [V]
 bat.R   = 0.050;       % battery internal resistance [ohm]
 
@@ -54,7 +55,7 @@ N    = round(Tend/dt);
 nLog = 200;                                   % log every 200 steps (0.4 ms)
 nL   = floor(N/nLog);
 log_t = zeros(nL,1); log_v = log_t; log_i = log_t; log_iL = log_t;
-log_D = log_t; log_G = log_t; log_P = log_t;
+log_D = log_t; log_G = log_t; log_P = log_t; log_Po = log_t;
 
 vpv = pv.Voc;  iL = 0;  ipv = 0;          % input capacitor pre-charged to Voc
 sumP = 0; sumV = 0; cnt = 0; Pprev = 0; Vprev = 0;
@@ -86,6 +87,7 @@ for k = 1:N
         log_t(k_log) = t;  log_v(k_log) = vpv;  log_i(k_log) = ipv;
         log_iL(k_log) = iL; log_D(k_log) = D;   log_G(k_log) = G;
         log_P(k_log) = vpv*ipv;
+        log_Po(k_log) = iL*(bat.E + iL*bat.R);   % power into the battery terminals
     end
 end
 
@@ -106,6 +108,12 @@ fprintf('\n--- MPPT simulation results ---\n');
 fprintf('MPP at 1000 W/m^2      : %.1f W at %.2f V\n', Pmp_tab(end), Vmp_tab(end));
 fprintf('P&O tracking efficiency: %.1f %%\n', 100*eta_track);
 fprintf('Direct battery connect : %.1f %% of available power\n', 100*eta_dir);
+eta_conv = trapz(log_t(settle), log_Po(settle)) / trapz(log_t(settle), log_P(settle));
+fprintf('Converter efficiency   : %.1f %% (conduction losses only; switching losses not modelled)\n', 100*eta_conv);
+% Sanity check of the averaged model: inductor ripple at the operating point
+Dop = mean(log_D(log_t > 0.5 & log_t < 1));  Vop = mean(log_v(log_t > 0.5 & log_t < 1));
+dI  = (Vop - bat.E) * Dop / (cv.L * cv.fs);
+fprintf('Inductor ripple at MPP: %.1f A peak-to-peak at %.2f kHz (avg current %.1f A)\n', dI, cv.fs/1e3, mean(log_iL(log_t > 0.5 & log_t < 1)));
 
 %% 7. Plots
 vis = 'on'; if ~SHOW_FIGS, vis = 'off'; end
