@@ -1,5 +1,7 @@
 # MPPT Solar Charge Controller
 
+**My role:** team lead and PCB designer (team project).
+
 A maximum power point tracking (MPPT) charge controller that gets more power from a solar panel into a battery. The hardware was designed in EasyEDA (2024) and the control was simulated in MATLAB/Simulink.
 
 ![MPPT schematic](https://image.easyeda.com/histories/d557c1ac9ca747cbb066525e18714a20.png)
