@@ -2,9 +2,46 @@
 
 **My role:** team lead and PCB designer (team project).
 
-A maximum power point tracking (MPPT) charge controller that gets more power from a solar panel into a battery. The hardware was designed in EasyEDA (2024) and the control was simulated in MATLAB/Simulink.
+A maximum power point tracking (MPPT) charge controller that gets more power from a solar panel into a battery. The hardware was designed in EasyEDA (Jan–Feb 2024), tested on a breadboard, and the control was simulated in MATLAB/Simulink.
 
 ![MPPT schematic](https://image.easyeda.com/histories/d557c1ac9ca747cbb066525e18714a20.png)
+
+## PCB layout
+
+The design is split into two boards: a **power board** (buck stage, current sensing, protection) and a **controller board** built around the Arduino Nano. They connect through a 5-pin header (H1).
+
+### Power board
+
+Routed board, about 85 × 66 mm, through-hole parts. The EasyEDA project holds four layout versions; this is the routed one.
+
+![MPPT power board, routed PCB](https://image.easyeda.com/histories/376573cb2b304497afd2e1ab6d58054c.png)
+
+<details>
+<summary>Earlier layout versions and the power-board schematic</summary>
+
+| First routing | Second routing |
+|---|---|
+| ![v1](https://image.easyeda.com/histories/ed1f14b0f8174a0ebb2a744996cc9758.png) | ![v2](https://image.easyeda.com/histories/d9041943f8904df8a8110d35cf51f89b.png) |
+
+![Power board schematic](https://image.easyeda.com/histories/6e4cc49942b647e0b2fb0c9e8cd940ab.png)
+
+</details>
+
+### Controller board
+
+Two-layer board that carries the Arduino Nano.
+
+| | |
+|---|---|
+| ![Controller board layout 1](media/pcb-controller-board-1.png) | ![Controller board layout 2](media/pcb-controller-board-2.png) |
+
+## Build
+
+Boards etched in copper by hand (Feb 2024):
+
+![Etched PCBs](media/etched-pcbs-photo.jpg)
+
+Breadboard prototype under test (60 s video): [media/mppt-breadboard-prototype.mp4](media/mppt-breadboard-prototype.mp4)
 
 ## Hardware
 
@@ -21,6 +58,11 @@ A maximum power point tracking (MPPT) charge controller that gets more power fro
 
 The panel's power depends on its operating voltage. The controller keeps adjusting the buck converter's PWM duty cycle and watches whether the power goes up or down, then moves the duty cycle toward the maximum power point.
 
-## Open the schematic
+## Files
 
-In [EasyEDA](https://easyeda.com/editor): **File → Open → EasyEDA…** and choose `hardware/MPPT_schematic_easyeda.json`.
+| Path | What it is |
+|---|---|
+| `hardware/MPPT_schematic_easyeda.json` | Full schematic, EasyEDA source |
+| `media/` | Controller-board layouts, photo of the etched boards, breadboard test video |
+
+To open the schematic in [EasyEDA](https://easyeda.com/editor): **File → Open → EasyEDA…** and choose `hardware/MPPT_schematic_easyeda.json`.
